@@ -12,6 +12,7 @@ import type { JobListing } from "@/app/lib/jobs";
 
 import CookieGuideModal from "./CookieGuideModal";
 import JobDetailModal, {
+  BookmarkStarIcon,
   extractFirstUrl,
   formatCurrency,
   formatInternshipPeriod,
@@ -320,16 +321,20 @@ function JobCard({
   activeSessionIdForLinks,
   selectedTags,
   shortlistRank,
+  isBookmarking,
   onToggleTag,
   onToggleShortlist,
+  onToggleBookmark,
   onOpenModal,
 }: {
   job: Job;
   activeSessionIdForLinks: number;
   selectedTags: string[];
   shortlistRank: number | null;
+  isBookmarking: boolean;
   onToggleTag: (tag: string) => void;
   onToggleShortlist: (jobId: number) => void;
+  onToggleBookmark: (job: Job) => void;
   onOpenModal: (job: Job) => void;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -387,23 +392,27 @@ function JobCard({
                 {job.title}
               </button>
 
-              <span
-                className="inline-flex items-center"
-                aria-label={job.isBookmarked ? "Bookmarked" : "Not bookmarked"}
-                title={job.isBookmarked ? "Bookmarked" : "Not bookmarked"}
+              <button
+                type="button"
+                disabled={isBookmarking}
+                aria-pressed={job.isBookmarked}
+                aria-label={
+                  job.isBookmarked
+                    ? `ยกเลิก Bookmark ${job.title}`
+                    : `Bookmark ${job.title} บนเว็บคณะ`
+                }
+                title={
+                  job.isBookmarked
+                    ? "กดเพื่อยกเลิก Bookmark บนเว็บคณะ"
+                    : "กดเพื่อ Bookmark บนเว็บคณะ"
+                }
+                onClick={() => onToggleBookmark(job)}
+                className={`inline-flex items-center justify-center rounded-md p-1 transition-all hover:scale-110 hover:bg-zinc-100 ${
+                  isBookmarking ? "cursor-wait opacity-50 animate-pulse" : ""
+                }`}
               >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill={job.isBookmarked ? "#facc15" : "#ffffff"}
-                  stroke={job.isBookmarked ? "#facc15" : "#d1d5db"}
-                  strokeWidth="1.5"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3.5l2.9 5.88 6.5.95-4.7 4.58 1.1 6.47L12 18.7l-5.8 3.08 1.1-6.47-4.7-4.58 6.5-.95L12 3.5z" />
-                </svg>
-              </span>
+                <BookmarkStarIcon isBookmarked={job.isBookmarked} size={18} />
+              </button>
 
               <span
                 className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
@@ -754,6 +763,10 @@ const JobBoard = () => {
   const [shortlistBySession, setShortlistBySession] = useState<
     Record<string, number[]>
   >({});
+  const [bookmarkingIds, setBookmarkingIds] = useState<Record<number, boolean>>(
+    {},
+  );
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
   const [detailModalJobId, setDetailModalJobId] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
@@ -1262,8 +1275,79 @@ const JobBoard = () => {
     setRemoteMeta(null);
     setLastUpdated(null);
     setShortlistBySession({});
+    setBookmarkingIds({});
+    setBookmarkError(null);
     setLoadError(null);
     setDetailModalJobId(null);
+  };
+
+  const toggleBookmark = async (job: Job) => {
+    const cleanCookie = sanitizeCookieInput(cookieValue);
+    if (!cleanCookie) {
+      setBookmarkError("กรุณากรอก Cookie ด้านบนก่อนกด Bookmark ไปยังเว็บคณะ");
+      return;
+    }
+
+    if (bookmarkingIds[job.id]) {
+      return;
+    }
+
+    const nextBookmarked = !job.isBookmarked;
+    const targetSessionId = job.sessionId ?? activeSessionIdForLinks;
+
+    setBookmarkError(null);
+    setBookmarkingIds((prev) => ({ ...prev, [job.id]: true }));
+    setRemoteJobs((prev) =>
+      prev
+        ? prev.map((item) =>
+            item.id === job.id ? { ...item, isBookmarked: nextBookmarked } : item,
+          )
+        : prev,
+    );
+
+    try {
+      const response = await fetch("/api/bookmark", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          cookie: cleanCookie,
+          sessionId: targetSessionId,
+          openingId: job.id,
+          shouldBookmark: nextBookmarked,
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          payload?.error ??
+            `อัปเดต Bookmark ไม่สำเร็จ (HTTP ${response.status})`,
+        );
+      }
+    } catch (error) {
+      setRemoteJobs((prev) =>
+        prev
+          ? prev.map((item) =>
+              item.id === job.id
+                ? { ...item, isBookmarked: !nextBookmarked }
+                : item,
+            )
+          : prev,
+      );
+      setBookmarkError(
+        error instanceof Error ? error.message : "อัปเดต Bookmark ไม่สำเร็จ",
+      );
+    } finally {
+      setBookmarkingIds((prev) => {
+        const next = { ...prev };
+        delete next[job.id];
+        return next;
+      });
+    }
   };
 
   const fetchJobsForSession = async (
@@ -1278,6 +1362,7 @@ const JobBoard = () => {
 
     setIsLoading(true);
     setLoadError(null);
+    setBookmarkError(null);
 
     try {
       const response = await fetch("/api/intern", {
@@ -1342,6 +1427,7 @@ const JobBoard = () => {
 
     setIsLoadingSessions(true);
     setLoadError(null);
+    setBookmarkError(null);
 
     try {
       const response = await fetch("/api/sessions", {
@@ -2129,12 +2215,31 @@ const JobBoard = () => {
         shortlistedJobs={shortlistedJobs}
         session={activeLoadedSession}
         activeSessionIdForLinks={activeSessionIdForLinks}
+        bookmarkingIds={bookmarkingIds}
         onMoveUp={moveShortlistUp}
         onMoveDown={moveShortlistDown}
         onRemove={toggleShortlist}
         onClearAll={clearShortlist}
         onOpenDetail={(job) => setDetailModalJobId(job.id)}
+        onToggleBookmark={toggleBookmark}
       />
+
+      {bookmarkError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          <span>{bookmarkError}</span>
+          <button
+            type="button"
+            onClick={() => setBookmarkError(null)}
+            aria-label="ปิดข้อความแจ้งเตือน Bookmark"
+            className="rounded px-2 py-0.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col gap-4">
         <p className="text-sm text-zinc-600">
@@ -2177,8 +2282,10 @@ const JobBoard = () => {
                 activeSessionIdForLinks={activeSessionIdForLinks}
                 selectedTags={selectedTags}
                 shortlistRank={shortlistRankMap.get(job.id) ?? null}
+                isBookmarking={Boolean(bookmarkingIds[job.id])}
                 onToggleTag={toggleTag}
                 onToggleShortlist={toggleShortlist}
+                onToggleBookmark={toggleBookmark}
                 onOpenModal={(targetJob) => setDetailModalJobId(targetJob.id)}
               />
             ))}
@@ -2198,9 +2305,14 @@ const JobBoard = () => {
             ? (shortlistRankMap.get(detailModalJob.id) ?? null)
             : null
         }
+        isBookmarking={
+          detailModalJob != null && Boolean(bookmarkingIds[detailModalJob.id])
+        }
+        bookmarkError={bookmarkError}
         onClose={() => setDetailModalJobId(null)}
         onToggleTag={toggleTag}
         onToggleShortlist={toggleShortlist}
+        onToggleBookmark={toggleBookmark}
       />
 
       <CookieGuideModal

@@ -6,6 +6,7 @@ import type { InternSession } from "@/app/lib/intern-transform";
 import type { JobListing } from "@/app/lib/jobs";
 
 import {
+  BookmarkStarIcon,
   formatMonthlyCompensation,
   getCompetitionBadge,
   getWorkingConditionBadgeClass,
@@ -15,22 +16,26 @@ type ShortlistPanelProps = {
   shortlistedJobs: JobListing[];
   session: InternSession | null;
   activeSessionIdForLinks: number;
+  bookmarkingIds?: Record<number, boolean>;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
   onRemove: (jobId: number) => void;
   onClearAll: () => void;
   onOpenDetail: (job: JobListing) => void;
+  onToggleBookmark: (job: JobListing) => void;
 };
 
 export default function ShortlistPanel({
   shortlistedJobs,
   session,
   activeSessionIdForLinks,
+  bookmarkingIds = {},
   onMoveUp,
   onMoveDown,
   onRemove,
   onClearAll,
   onOpenDetail,
+  onToggleBookmark,
 }: ShortlistPanelProps) {
   const [isExpanded, setIsExpanded] = useState(true);
 
@@ -165,6 +170,32 @@ export default function ShortlistPanel({
                         className="truncate text-left text-sm font-semibold text-zinc-900 hover:text-blue-700"
                       >
                         {job.title}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(bookmarkingIds[job.id])}
+                        aria-pressed={job.isBookmarked}
+                        aria-label={
+                          job.isBookmarked
+                            ? `ยกเลิก Bookmark ${job.title}`
+                            : `Bookmark ${job.title} บนเว็บคณะ`
+                        }
+                        title={
+                          job.isBookmarked
+                            ? "กดเพื่อยกเลิก Bookmark บนเว็บคณะ"
+                            : "กดเพื่อ Bookmark บนเว็บคณะ"
+                        }
+                        onClick={() => onToggleBookmark(job)}
+                        className={`inline-flex items-center justify-center rounded-md p-1 transition-colors hover:bg-zinc-200/70 ${
+                          bookmarkingIds[job.id]
+                            ? "cursor-wait opacity-50 animate-pulse"
+                            : ""
+                        }`}
+                      >
+                        <BookmarkStarIcon
+                          isBookmarked={job.isBookmarked}
+                          size={15}
+                        />
                       </button>
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
