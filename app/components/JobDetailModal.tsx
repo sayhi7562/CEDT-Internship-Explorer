@@ -199,13 +199,10 @@ type JobDetailModalProps = {
   job: JobListing | null;
   activeSessionIdForLinks: number;
   selectedTags: string[];
-  isShortlisted: boolean;
-  shortlistRank?: number | null;
   isBookmarking?: boolean;
   bookmarkError?: string | null;
   onClose: () => void;
   onToggleTag: (tag: string) => void;
-  onToggleShortlist: (jobId: number) => void;
   onToggleBookmark: (job: JobListing) => void;
 };
 
@@ -213,13 +210,10 @@ export default function JobDetailModal({
   job,
   activeSessionIdForLinks,
   selectedTags,
-  isShortlisted,
-  shortlistRank,
   isBookmarking = false,
   bookmarkError = null,
   onClose,
   onToggleTag,
-  onToggleShortlist,
   onToggleBookmark,
 }: JobDetailModalProps) {
   useEffect(() => {
@@ -347,40 +341,24 @@ export default function JobDetailModal({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 bg-zinc-50/70 px-6 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onToggleShortlist(job.id)}
-              className={`rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                isShortlisted
-                  ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                  : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
-              }`}
-            >
-              {isShortlisted
-                ? `★ เล็งไว้แล้ว${shortlistRank ? ` (อันดับ #${shortlistRank})` : ""} — กดเพื่อเอาออก`
-                : "☆ เก็บไว้จัดอันดับ (Shortlist)"}
-            </button>
-
-            <button
-              type="button"
-              disabled={isBookmarking}
-              aria-pressed={job.isBookmarked}
-              onClick={() => onToggleBookmark(job)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                job.isBookmarked
-                  ? "border-yellow-300 bg-yellow-50 text-yellow-900 hover:bg-yellow-100"
-                  : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
-              } ${isBookmarking ? "cursor-wait opacity-50" : ""}`}
-            >
-              <BookmarkStarIcon isBookmarked={job.isBookmarked} size={15} />
-              {isBookmarking
-                ? "กำลังบันทึก..."
-                : job.isBookmarked
-                  ? "Bookmark บนเว็บคณะแล้ว"
-                  : "Bookmark บนเว็บคณะ"}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={isBookmarking}
+            aria-pressed={job.isBookmarked}
+            onClick={() => onToggleBookmark(job)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              job.isBookmarked
+                ? "border-yellow-300 bg-yellow-50 text-yellow-900 hover:bg-yellow-100"
+                : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
+            } ${isBookmarking ? "cursor-wait opacity-50" : ""}`}
+          >
+            <BookmarkStarIcon isBookmarked={job.isBookmarked} size={15} />
+            {isBookmarking
+              ? "กำลังบันทึก..."
+              : job.isBookmarked
+                ? "Bookmark บนเว็บคณะแล้ว"
+                : "Bookmark บนเว็บคณะ"}
+          </button>
 
           <a
             href={openingUrl}

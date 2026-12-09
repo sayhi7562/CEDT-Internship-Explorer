@@ -23,7 +23,6 @@ import JobDetailModal, {
   RICH_HTML_CLASSES,
   TextWithLinks,
 } from "./JobDetailModal";
-import ShortlistPanel from "./ShortlistPanel";
 
 type Job = JobListing;
 
@@ -50,7 +49,6 @@ type CachedCookieData = {
 const DEFAULT_SESSION_ID = 9;
 const CACHE_STORAGE_KEY = "cedt_explorer_cache_v1";
 const COOKIE_STORAGE_KEY = "cedt_explorer_cookie_v1";
-const SHORTLIST_STORAGE_KEY = "cedt_explorer_shortlist_v1";
 
 const WORKING_CONDITION_OPTIONS: {
   label: string;
@@ -148,8 +146,6 @@ function buildFilterableJobs(
   minCompensation: number | null,
   hideUnspecifiedCompensation: boolean,
   onlyLowCompetition: boolean,
-  onlyShortlisted: boolean,
-  shortlistSet: Set<number>,
   searchQuery: string,
   onlyBookmarked: boolean,
   onlyAcceptingApplication: boolean,
@@ -170,9 +166,6 @@ function buildFilterableJobs(
       return false;
     }
     if (onlyBookmarked && !job.isBookmarked) {
-      return false;
-    }
-    if (onlyShortlisted && !shortlistSet.has(job.id)) {
       return false;
     }
     if (coopFilter === "coop" && !job.openForCooperativeInternship) {
@@ -320,20 +313,16 @@ function JobCard({
   job,
   activeSessionIdForLinks,
   selectedTags,
-  shortlistRank,
   isBookmarking,
   onToggleTag,
-  onToggleShortlist,
   onToggleBookmark,
   onOpenModal,
 }: {
   job: Job;
   activeSessionIdForLinks: number;
   selectedTags: string[];
-  shortlistRank: number | null;
   isBookmarking: boolean;
   onToggleTag: (tag: string) => void;
-  onToggleShortlist: (jobId: number) => void;
   onToggleBookmark: (job: Job) => void;
   onOpenModal: (job: Job) => void;
 }) {
@@ -362,14 +351,9 @@ function JobCard({
   const hasSeparateDetailContact =
     Boolean(job.detailContact) &&
     job.detailContact !== job.recruitmentContact;
-  const isShortlisted = shortlistRank != null;
 
   return (
-    <li
-      className={`rounded-2xl border bg-white p-6 shadow-sm transition hover:border-zinc-300 ${
-        isShortlisted ? "border-amber-300/80" : "border-zinc-200"
-      }`}
-    >
+    <li className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm transition hover:border-zinc-300">
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="flex flex-col">
@@ -673,20 +657,6 @@ function JobCard({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onToggleShortlist(job.id)}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-              isShortlisted
-                ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50"
-            }`}
-          >
-            {isShortlisted
-              ? `★ เล็งไว้แล้ว (#${shortlistRank})`
-              : "☆ เก็บไว้จัดอันดับ"}
-          </button>
-
-          <button
-            type="button"
             onClick={() => onOpenModal(job)}
             className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-100"
           >
@@ -752,7 +722,6 @@ const JobBoard = () => {
   const [hideUnspecifiedCompensation, setHideUnspecifiedCompensation] =
     useState(false);
   const [onlyLowCompetition, setOnlyLowCompetition] = useState(false);
-  const [onlyShortlisted, setOnlyShortlisted] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [onlyAcceptingApplication, setOnlyAcceptingApplication] =
@@ -760,9 +729,6 @@ const JobBoard = () => {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [sortMode, setSortMode] = useState<SortMode>("compensation");
 
-  const [shortlistBySession, setShortlistBySession] = useState<
-    Record<string, number[]>
-  >({});
   const [bookmarkingIds, setBookmarkingIds] = useState<Record<number, boolean>>(
     {},
   );
@@ -815,26 +781,6 @@ const JobBoard = () => {
         }
       } catch {
         // Ignore malformed board cache
-      }
-
-      try {
-        const rawShortlist = window.localStorage.getItem(SHORTLIST_STORAGE_KEY);
-        if (rawShortlist) {
-          const parsed = JSON.parse(rawShortlist) as Record<string, unknown>;
-          if (parsed && typeof parsed === "object") {
-            const validated: Record<string, number[]> = {};
-            for (const [key, value] of Object.entries(parsed)) {
-              if (Array.isArray(value)) {
-                validated[key] = value.filter(
-                  (id): id is number => typeof id === "number",
-                );
-              }
-            }
-            setShortlistBySession(validated);
-          }
-        }
-      } catch {
-        // Ignore malformed shortlist storage
       }
 
       setHasHydratedStorage(true);
@@ -902,20 +848,6 @@ const JobBoard = () => {
       // Ignore storage errors
     }
   }, [hasHydratedStorage, rememberCookie, cookieValue]);
-
-  useEffect(() => {
-    if (!hasHydratedStorage) {
-      return;
-    }
-    try {
-      window.localStorage.setItem(
-        SHORTLIST_STORAGE_KEY,
-        JSON.stringify(shortlistBySession),
-      );
-    } catch {
-      // Ignore storage errors
-    }
-  }, [hasHydratedStorage, shortlistBySession]);
 
   const selectedSession = useMemo(
     () =>
@@ -1040,35 +972,10 @@ const JobBoard = () => {
     return collectTagsFromJobs(activeJobs);
   }, [activeJobs, remoteTags]);
 
-  const shortlistKey = String(activeSessionIdForLinks);
-  const currentShortlistIds = useMemo(
-    () => shortlistBySession[shortlistKey] ?? [],
-    [shortlistBySession, shortlistKey],
+  const bookmarkedCount = useMemo(
+    () => activeJobs.filter((job) => job.isBookmarked).length,
+    [activeJobs],
   );
-  const shortlistRankMap = useMemo(() => {
-    const map = new Map<number, number>();
-    currentShortlistIds.forEach((id, idx) => {
-      map.set(id, idx + 1);
-    });
-    return map;
-  }, [currentShortlistIds]);
-  const shortlistSet = useMemo(
-    () => new Set<number>(currentShortlistIds),
-    [currentShortlistIds],
-  );
-
-  const shortlistedJobs = useMemo(() => {
-    if (currentShortlistIds.length === 0 || activeJobs.length === 0) {
-      return [];
-    }
-    const jobMap = new Map<number, Job>();
-    for (const job of activeJobs) {
-      jobMap.set(job.id, job);
-    }
-    return currentShortlistIds
-      .map((id) => jobMap.get(id))
-      .filter((job): job is Job => Boolean(job));
-  }, [activeJobs, currentShortlistIds]);
 
   const detailModalJob = useMemo(() => {
     if (detailModalJobId == null) {
@@ -1113,8 +1020,6 @@ const JobBoard = () => {
         minCompensation,
         hideUnspecifiedCompensation,
         onlyLowCompetition,
-        onlyShortlisted,
-        shortlistSet,
         searchQuery,
         onlyBookmarked,
         onlyAcceptingApplication,
@@ -1130,8 +1035,6 @@ const JobBoard = () => {
       minCompensation,
       hideUnspecifiedCompensation,
       onlyLowCompetition,
-      onlyShortlisted,
-      shortlistSet,
       searchQuery,
       onlyBookmarked,
       onlyAcceptingApplication,
@@ -1165,7 +1068,6 @@ const JobBoard = () => {
     minCompensation != null ||
     hideUnspecifiedCompensation ||
     onlyLowCompetition ||
-    onlyShortlisted ||
     onlyBookmarked ||
     !onlyAcceptingApplication;
 
@@ -1181,7 +1083,6 @@ const JobBoard = () => {
     setMinCompensation(null);
     setHideUnspecifiedCompensation(false);
     setOnlyLowCompetition(false);
-    setOnlyShortlisted(false);
     setOnlyBookmarked(false);
     setOnlyAcceptingApplication(true);
   };
@@ -1198,69 +1099,10 @@ const JobBoard = () => {
     });
   };
 
-  const toggleShortlist = (jobId: number) => {
-    setShortlistBySession((prev) => {
-      const current = prev[shortlistKey] ?? [];
-      if (current.includes(jobId)) {
-        return {
-          ...prev,
-          [shortlistKey]: current.filter((id) => id !== jobId),
-        };
-      }
-      return {
-        ...prev,
-        [shortlistKey]: [...current, jobId],
-      };
-    });
-  };
-
-  const moveShortlistUp = (index: number) => {
-    if (index <= 0) {
-      return;
-    }
-    setShortlistBySession((prev) => {
-      const current = [...(prev[shortlistKey] ?? [])];
-      if (index >= current.length) {
-        return prev;
-      }
-      [current[index - 1], current[index]] = [
-        current[index],
-        current[index - 1],
-      ];
-      return { ...prev, [shortlistKey]: current };
-    });
-  };
-
-  const moveShortlistDown = (index: number) => {
-    if (index < 0) {
-      return;
-    }
-    setShortlistBySession((prev) => {
-      const current = [...(prev[shortlistKey] ?? [])];
-      if (index >= current.length - 1) {
-        return prev;
-      }
-      [current[index], current[index + 1]] = [
-        current[index + 1],
-        current[index],
-      ];
-      return { ...prev, [shortlistKey]: current };
-    });
-  };
-
-  const clearShortlist = () => {
-    setShortlistBySession((prev) => {
-      const next = { ...prev };
-      delete next[shortlistKey];
-      return next;
-    });
-  };
-
   const clearAllSavedData = () => {
     try {
       window.localStorage.removeItem(CACHE_STORAGE_KEY);
       window.localStorage.removeItem(COOKIE_STORAGE_KEY);
-      window.localStorage.removeItem(SHORTLIST_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -1274,7 +1116,6 @@ const JobBoard = () => {
     setRemoteTags(null);
     setRemoteMeta(null);
     setLastUpdated(null);
-    setShortlistBySession({});
     setBookmarkingIds({});
     setBookmarkError(null);
     setLoadError(null);
@@ -2070,17 +1911,7 @@ const JobBoard = () => {
                 checked={onlyBookmarked}
                 onChange={(event) => setOnlyBookmarked(event.target.checked)}
               />
-              แสดงเฉพาะตำแหน่งที่กด Bookmark
-            </label>
-
-            <label className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-amber-500"
-                checked={onlyShortlisted}
-                onChange={(event) => setOnlyShortlisted(event.target.checked)}
-              />
-              แสดงเฉพาะรายการที่เล็งไว้ ({currentShortlistIds.length})
+              แสดงเฉพาะตำแหน่งที่กด Bookmark ({bookmarkedCount})
             </label>
           </div>
 
@@ -2211,19 +2042,6 @@ const JobBoard = () => {
         </div>
       </div>
 
-      <ShortlistPanel
-        shortlistedJobs={shortlistedJobs}
-        session={activeLoadedSession}
-        activeSessionIdForLinks={activeSessionIdForLinks}
-        bookmarkingIds={bookmarkingIds}
-        onMoveUp={moveShortlistUp}
-        onMoveDown={moveShortlistDown}
-        onRemove={toggleShortlist}
-        onClearAll={clearShortlist}
-        onOpenDetail={(job) => setDetailModalJobId(job.id)}
-        onToggleBookmark={toggleBookmark}
-      />
-
       {bookmarkError && (
         <div
           role="alert"
@@ -2281,10 +2099,8 @@ const JobBoard = () => {
                 job={job}
                 activeSessionIdForLinks={activeSessionIdForLinks}
                 selectedTags={selectedTags}
-                shortlistRank={shortlistRankMap.get(job.id) ?? null}
                 isBookmarking={Boolean(bookmarkingIds[job.id])}
                 onToggleTag={toggleTag}
-                onToggleShortlist={toggleShortlist}
                 onToggleBookmark={toggleBookmark}
                 onOpenModal={(targetJob) => setDetailModalJobId(targetJob.id)}
               />
@@ -2297,21 +2113,12 @@ const JobBoard = () => {
         job={detailModalJob}
         activeSessionIdForLinks={activeSessionIdForLinks}
         selectedTags={selectedTags}
-        isShortlisted={
-          detailModalJob != null && shortlistSet.has(detailModalJob.id)
-        }
-        shortlistRank={
-          detailModalJob != null
-            ? (shortlistRankMap.get(detailModalJob.id) ?? null)
-            : null
-        }
         isBookmarking={
           detailModalJob != null && Boolean(bookmarkingIds[detailModalJob.id])
         }
         bookmarkError={bookmarkError}
         onClose={() => setDetailModalJobId(null)}
         onToggleTag={toggleTag}
-        onToggleShortlist={toggleShortlist}
         onToggleBookmark={toggleBookmark}
       />
 
